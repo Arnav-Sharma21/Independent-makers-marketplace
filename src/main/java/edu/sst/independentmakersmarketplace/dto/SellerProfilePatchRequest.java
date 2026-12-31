@@ -2,32 +2,36 @@ package edu.sst.independentmakersmarketplace.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Request DTO for partial updates (PATCH) of a seller profile.
- * Tracks whether each JSON field was explicitly provided so omitted fields remain unchanged
- * while explicit null values can be validated or applied deliberately.
+ * Tracks JSON field presence so omitted fields remain unchanged, explicit null on required fields
+ * is rejected, and empty tag lists ({@code []}) clear stored categories.
  */
 public class SellerProfilePatchRequest {
 
-    @Size(max = 120, message = "shopName must be at most 120 characters")
+    @Size(min = 2, max = 100, message = "shopName must be between 2 and 100 characters after trimming")
     private String shopName;
     private boolean shopNameProvided;
 
+    @Pattern(regexp = ".+", message = "email must not be blank")
     @Email(message = "email must be a valid email address")
-    @Size(max = 255, message = "email must be at most 255 characters")
+    @Size(max = 254, message = "email must be at most 254 characters")
     private String email;
     private boolean emailProvided;
 
-    @Size(max = 1000, message = "description must be at most 1000 characters")
+    @Size(min = 5, max = 1000, message = "description must be between 5 and 1000 characters after trimming")
     private String description;
     private boolean descriptionProvided;
 
+    @Size(max = 10, message = "makerCategories must contain at most 10 tags")
     private List<@NotBlank(message = "makerCategories must not contain blank entries")
-    @Size(max = 80, message = "each category must be at most 80 characters") String> makerCategories;
+    @Size(min = 1, max = 40, message = "each tag must be between 1 and 40 characters after trimming") String> makerCategories;
     private boolean makerCategoriesProvided;
 
     public String getShopName() {
@@ -35,7 +39,7 @@ public class SellerProfilePatchRequest {
     }
 
     public void setShopName(String shopName) {
-        this.shopName = shopName;
+        this.shopName = shopName == null ? null : shopName.trim();
         this.shopNameProvided = true;
     }
 
@@ -48,7 +52,7 @@ public class SellerProfilePatchRequest {
     }
 
     public void setEmail(String email) {
-        this.email = email;
+        this.email = email == null ? null : email.trim();
         this.emailProvided = true;
     }
 
@@ -61,7 +65,7 @@ public class SellerProfilePatchRequest {
     }
 
     public void setDescription(String description) {
-        this.description = description;
+        this.description = description == null ? null : description.trim();
         this.descriptionProvided = true;
     }
 
@@ -74,7 +78,15 @@ public class SellerProfilePatchRequest {
     }
 
     public void setMakerCategories(List<String> makerCategories) {
-        this.makerCategories = makerCategories;
+        if (makerCategories == null) {
+            this.makerCategories = null;
+        } else {
+            List<String> trimmed = new ArrayList<>(makerCategories.size());
+            for (String tag : makerCategories) {
+                trimmed.add(tag == null ? null : tag.trim());
+            }
+            this.makerCategories = trimmed;
+        }
         this.makerCategoriesProvided = true;
     }
 

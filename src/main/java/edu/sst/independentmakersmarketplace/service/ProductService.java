@@ -1,24 +1,26 @@
 package edu.sst.independentmakersmarketplace.service;
 
 import edu.sst.independentmakersmarketplace.dto.ProductCreateRequest;
+import edu.sst.independentmakersmarketplace.dto.ProductPageResponse;
 import edu.sst.independentmakersmarketplace.dto.ProductPatchRequest;
 import edu.sst.independentmakersmarketplace.dto.ProductReplaceRequest;
 import edu.sst.independentmakersmarketplace.dto.ProductResponse;
 import edu.sst.independentmakersmarketplace.entity.Product;
 import edu.sst.independentmakersmarketplace.entity.SellerProfile;
+import edu.sst.independentmakersmarketplace.exception.InvalidRequestException;
+import edu.sst.independentmakersmarketplace.exception.ProductNotFoundException;
+import edu.sst.independentmakersmarketplace.exception.SellerProfileNotFoundException;
 import edu.sst.independentmakersmarketplace.repository.ProductRepository;
 import edu.sst.independentmakersmarketplace.repository.SellerProfileRepository;
-import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Comparator;
 import java.util.List;
 
 /**
- * Service layer for managing {@link Product} listings and mapping DTOs.
+ * Service layer for managing {@link Product} listings, pagination, and DTO mapping.
  */
 @Service
 public class ProductService {
@@ -33,8 +35,8 @@ public class ProductService {
 
     @Transactional
     public ProductResponse create(ProductCreateRequest request) {
-        String name = InputNormalizer.normalizeRequiredText(request.name(), "name");
-        String description = InputNormalizer.normalizeOptionalDescription(request.description());
+        String name = InputNormalizer.normalizeRequiredText(request.name(), "name", 2, 100);
+        String description = InputNormalizer.normalizeRequiredText(request.description(), "description", 5, 1000);
         List<String> categoryTags = InputNormalizer.normalizeTags(request.categoryTags(), "categoryTags");
         SellerProfile owner = getExistingOwner(request.sellerId());
 
@@ -43,11 +45,9 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
-    public List<ProductResponse> findAll() {
-        return productRepository.findAll(Sort.by(Sort.Direction.ASC, "id"))
-                .stream()
-                .map(this::toResponse)
-                .toList();
+    public ProductPageResponse findAll(int page, int size) {
+        Pageable pageable = InputNormalizer.buildPageable(page, size);
+        return toPageResponse(productRepository.findAll(pageable));
     }
 
     @Transactional(readOnly = true)
@@ -59,8 +59,8 @@ public class ProductService {
     public ProductResponse replace(Long id, ProductReplaceRequest request) {
         Product product = getExistingProduct(id);
 
-        String name = InputNormalizer.normalizeRequiredText(request.name(), "name");
-        String description = InputNormalizer.normalizeOptionalDescription(request.description());
+        String name = InputNormalizer.normalizeRequiredText(request.name(), "name", 2, 100);
+        String description = InputNormalizer.normalizeRequiredText(request.description(), "description", 5, 1000);
         List<String> categoryTags = InputNormalizer.normalizeTags(request.categoryTags(), "categoryTags");
         SellerProfile owner = getExistingOwner(request.sellerId());
 
@@ -75,16 +75,16 @@ public class ProductService {
     @Transactional
     public ProductResponse patch(Long id, ProductPatchRequest request) {
         if (request == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Request body is required");
+            throw new InvalidRequestException("Request body is required");
         }
 
         Product product = getExistingProduct(id);
 
         if (request.isNameProvided()) {
-            product.setName(InputNormalizer.normalizeRequiredText(request.getName(), "name"));
+            product.setName(InputNormalizer.normalizeRequiredText(request.getName(), "name", 2, 100));
         }
         if (request.isDescriptionProvided()) {
-            product.setDescription(InputNormalizer.normalizeOptionalDescription(request.getDescription()));
+            product.setDescription(InputNormalizer.normalizeRequiredText(request.getDescription(), "description", 5, 1000));
         }
         if (request.isCategoryTagsProvided()) {
             product.replaceCategoryTags(
@@ -93,7 +93,10 @@ public class ProductService {
         }
         if (request.isSellerIdProvided()) {
             if (request.getSellerId() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "sellerId must not be null");
+                throw new InvalidRequestException("sellerId must not be null");
+            }
+            if (request.getSellerId() <= 0) {
+                throw new InvalidRequestException("sellerId must be a positive integer");
             }
             product.setOwner(getExistingOwner(request.getSellerId()));
         }
@@ -102,43 +105,50 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
-    public List<ProductResponse> searchByTag(String tag) {
+    public ProductPageResponse searchByTag(String tag, int page, int size) {
         String normalizedTag = InputNormalizer.normalizeSearchTag(tag);
-        return productRepository.findDistinctByTag(normalizedTag)
-                .stream()
-                .map(this::toResponse)
-                .toList();
+        Pageable pageable = InputNormalizer.buildPageable(page, size);
+        return toPageResponse(productRepository.findDistinctByTag(normalizedTag, pageable));
     }
 
     @Transactional(readOnly = true)
-    public List<ProductResponse> findByOwnerId(Long ownerId) {
+    public ProductPageResponse findByOwnerId(Long ownerId, int page, int size) {
         if (!sellerProfileRepository.existsById(ownerId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Seller profile not found with id: " + ownerId
-            );
+            throw new SellerProfileNotFoundException("Seller profile not found with id: " + ownerId);
         }
-        return productRepository.findByOwner_Id(ownerId)
-                .stream()
-                .sorted(Comparator.comparing(Product::getId))
-                .map(this::toResponse)
-                .toList();
+        Pageable pageable = InputNormalizer.buildPageable(page, size);
+        return toPageResponse(productRepository.findByOwner_Id(ownerId, pageable));
     }
 
     private Product getExistingProduct(Long id) {
         return productRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
+                .orElseThrow(() -> new ProductNotFoundException(
                         "Product listing not found with id: " + id
                 ));
     }
 
     private SellerProfile getExistingOwner(Long sellerId) {
         return sellerProfileRepository.findById(sellerId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
+                .orElseThrow(() -> new SellerProfileNotFoundException(
                         "Seller profile not found with id: " + sellerId
                 ));
+    }
+
+    private ProductPageResponse toPageResponse(Page<Product> resultPage) {
+        List<ProductResponse> content = resultPage.getContent()
+                .stream()
+                .map(this::toResponse)
+                .toList();
+        boolean noMatches = resultPage.getTotalElements() == 0;
+        return new ProductPageResponse(
+                content,
+                resultPage.getNumber(),
+                resultPage.getSize(),
+                resultPage.getTotalElements(),
+                resultPage.getTotalPages(),
+                noMatches || resultPage.isFirst(),
+                noMatches || resultPage.isLast()
+        );
     }
 
     private ProductResponse toResponse(Product product) {

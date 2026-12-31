@@ -1,7 +1,9 @@
 package edu.sst.independentmakersmarketplace.service;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import edu.sst.independentmakersmarketplace.exception.InvalidRequestException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -14,54 +16,58 @@ import java.util.Map;
  */
 final class InputNormalizer {
 
+    static final int MAX_TAGS = 10;
+    static final int MAX_TAG_LENGTH = 40;
+    static final int MAX_EMAIL_LENGTH = 254;
+    static final int MAX_PAGE_SIZE = 100;
+
     private InputNormalizer() {
     }
 
-    static String normalizeRequiredText(String value, String fieldName) {
+    static String normalizeRequiredText(String value, String fieldName, int minLength, int maxLength) {
         if (value == null || value.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, fieldName + " must not be null or blank");
+            throw new InvalidRequestException(fieldName + " must not be null or blank");
         }
-        return value.trim();
-    }
-
-    static String normalizeOptionalDescription(String value) {
-        if (value == null) {
-            return null;
-        }
-        if (value.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "description must not be blank; omit it or send null to clear"
+        String trimmed = value.trim();
+        if (trimmed.length() < minLength || trimmed.length() > maxLength) {
+            throw new InvalidRequestException(
+                    fieldName + " must be between " + minLength + " and " + maxLength + " characters after trimming"
             );
         }
-        return value.trim();
+        return trimmed;
     }
 
     static String normalizeEmail(String email) {
         if (email == null || email.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "email must not be null or blank");
+            throw new InvalidRequestException("email must not be null or blank");
         }
-        return email.trim().toLowerCase(Locale.ROOT);
+        String trimmed = email.trim().toLowerCase(Locale.ROOT);
+        if (trimmed.length() > MAX_EMAIL_LENGTH) {
+            throw new InvalidRequestException("email must be at most " + MAX_EMAIL_LENGTH + " characters");
+        }
+        return trimmed;
     }
 
     static List<String> normalizeTags(List<String> rawTags, String fieldName) {
-        if (rawTags == null || rawTags.isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    fieldName + " must not be null or empty"
-            );
+        if (rawTags == null) {
+            throw new InvalidRequestException(fieldName + " must not be null");
+        }
+        if (rawTags.size() > MAX_TAGS) {
+            throw new InvalidRequestException(fieldName + " must contain at most " + MAX_TAGS + " tags");
         }
 
         // Deduplicate tags case-insensitively while preserving the first provided casing and order.
         Map<String, String> uniqueByLower = new LinkedHashMap<>();
         for (String rawTag : rawTags) {
             if (rawTag == null || rawTag.isBlank()) {
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        fieldName + " must not contain null or blank tags"
-                );
+                throw new InvalidRequestException(fieldName + " must not contain null or blank tags");
             }
             String trimmed = rawTag.trim();
+            if (trimmed.length() > MAX_TAG_LENGTH) {
+                throw new InvalidRequestException(
+                        fieldName + " tags must be between 1 and " + MAX_TAG_LENGTH + " characters after trimming"
+                );
+            }
             uniqueByLower.putIfAbsent(trimmed.toLowerCase(Locale.ROOT), trimmed);
         }
         return new ArrayList<>(uniqueByLower.values());
@@ -69,8 +75,24 @@ final class InputNormalizer {
 
     static String normalizeSearchTag(String tag) {
         if (tag == null || tag.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "tag query parameter must not be blank");
+            throw new InvalidRequestException("tag query parameter must not be blank");
         }
-        return tag.trim();
+        String trimmed = tag.trim();
+        if (trimmed.length() > MAX_TAG_LENGTH) {
+            throw new InvalidRequestException(
+                    "tag query parameter must be between 1 and " + MAX_TAG_LENGTH + " characters after trimming"
+            );
+        }
+        return trimmed;
+    }
+
+    static Pageable buildPageable(int page, int size) {
+        if (page < 0) {
+            throw new InvalidRequestException("page must be greater than or equal to 0");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new InvalidRequestException("size must be between 1 and " + MAX_PAGE_SIZE);
+        }
+        return PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
     }
 }

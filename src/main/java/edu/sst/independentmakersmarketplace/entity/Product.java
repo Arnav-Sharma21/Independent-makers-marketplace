@@ -29,15 +29,15 @@ public class Product {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "name", nullable = false, length = 150)
+    @Column(name = "name", nullable = false, length = 100)
     private String name;
 
-    @Column(name = "description", length = 1000)
+    @Column(name = "description", nullable = false, length = 1000)
     private String description;
 
     @ElementCollection
     @CollectionTable(name = "product_category_tags", joinColumns = @JoinColumn(name = "product_id"))
-    @Column(name = "tag", nullable = false, length = 80)
+    @Column(name = "tag", nullable = false, length = 40)
     private Set<String> categoryTags = new LinkedHashSet<>();
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
